@@ -2,6 +2,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "MainComponent.h"
 #include "ProfileManager.h"
+#include "BinaryData.h"
 
 class RoknarFXTrayIcon : public juce::SystemTrayIconComponent
 {
@@ -55,15 +56,20 @@ public:
 private:
     static juce::Image createTrayIconImage()
     {
-        juce::Image img(juce::Image::ARGB, 32, 32, true);
-        juce::Graphics g(img);
-        g.setColour(juce::Colour(0xff12151c));
+        auto img = juce::ImageFileFormat::loadFrom(BinaryData::roknarfx_icon_png,
+                                                   BinaryData::roknarfx_icon_pngSize);
+        if (img.isValid())
+            return img.rescaled(32, 32, juce::Graphics::highResamplingQuality);
+
+        juce::Image fallback(juce::Image::ARGB, 32, 32, true);
+        juce::Graphics g(fallback);
+        g.setColour(MixerLookAndFeel::bgDark);
         g.fillRoundedRectangle(2.0f, 2.0f, 28.0f, 28.0f, 6.0f);
-        g.setColour(juce::Colour(0xff22d3ee));
+        g.setColour(MixerLookAndFeel::accentRed);
         g.fillRoundedRectangle(7.0f, 10.0f, 4.0f, 14.0f, 1.5f);
         g.fillRoundedRectangle(14.0f, 6.0f, 4.0f, 18.0f, 1.5f);
         g.fillRoundedRectangle(21.0f, 12.0f, 4.0f, 12.0f, 1.5f);
-        return img;
+        return fallback;
     }
 
     std::function<void()> toggleWindow;
@@ -124,6 +130,10 @@ public:
               minimizeCallback(std::move(onMinimizeToTray))
         {
             setUsingNativeTitleBar(true);
+            auto appIcon = juce::ImageFileFormat::loadFrom(BinaryData::roknarfx_icon_png,
+                                                           BinaryData::roknarfx_icon_pngSize);
+            if (appIcon.isValid())
+                setIcon(appIcon);
             setContentOwned(new MainComponent(minimizeCallback), true);
             setResizable(true, true);
             setResizeLimits(960, 580, 1920, 1200);

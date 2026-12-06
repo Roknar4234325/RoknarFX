@@ -8,6 +8,7 @@ DefaultDirName={autopf}\RoknarFX
 DefaultGroupName=RoknarFX
 DisableProgramGroupPage=yes
 InfoBeforeFile=..\KURULUM_VE_VB_CABLE.txt
+SetupIconFile=..\assets\roknarfx.ico
 OutputDir=..\dist
 OutputBaseFilename=RoknarFX-Setup-v0.1.0
 Compression=lzma2/ultra64

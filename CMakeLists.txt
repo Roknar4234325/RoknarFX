@@ -26,10 +26,17 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(rnnoise)
 
+juce_add_binary_data(RoknarFXAssets
+    SOURCES
+        assets/roknarfx_icon.png
+)
+
 juce_add_gui_app(RoknarFX
     PRODUCT_NAME "RoknarFX"
     COMPANY_NAME "RoknarFXAudio"
     VERSION 0.1.0
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/roknarfx_icon.png"
+    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/assets/roknarfx_icon.png"
 )
 
 target_sources(RoknarFX
@@ -61,6 +68,7 @@ target_compile_definitions(RoknarFX
 
 target_link_libraries(RoknarFX
     PRIVATE
+        RoknarFXAssets
         rnnoise
         juce::juce_audio_basics
         juce::juce_audio_devices
