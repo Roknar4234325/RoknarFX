@@ -48,4 +48,3 @@ jobs:
         with:
           files: |
             dist/RoknarFX-Setup-*.exe
-            build/RoknarFX_artefacts/Release/RoknarFX.exe

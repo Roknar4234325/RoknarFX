@@ -1,8 +1,8 @@
 [Setup]
 AppId={{8D4F6E2A-9B3C-4E1A-A5D2-7C8F1E3B9A01}
 AppName=RoknarFX
-AppVersion=0.1.0
-AppVerName=RoknarFX 0.1.0
+AppVersion=0.1.1
+AppVerName=RoknarFX 0.1.1
 AppPublisher=RoknarFXAudio
 DefaultDirName={autopf}\RoknarFX
 DefaultGroupName=RoknarFX
@@ -10,7 +10,7 @@ DisableProgramGroupPage=yes
 InfoBeforeFile=..\KURULUM_VE_VB_CABLE.txt
 SetupIconFile=..\assets\roknarfx.ico
 OutputDir=..\dist
-OutputBaseFilename=RoknarFX-Setup-v0.1.0
+OutputBaseFilename=RoknarFX-Setup-v0.1.1
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
