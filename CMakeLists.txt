@@ -18,6 +18,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(JUCE)
 
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+set(RNNOISE_COMPILE_OPUS ON CACHE BOOL "Compile Opus FFT into RNNoise" FORCE)
 FetchContent_Declare(
     rnnoise
     GIT_REPOSITORY https://github.com/almoghamdani/rnnoise-cmake.git
