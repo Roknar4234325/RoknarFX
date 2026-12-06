@@ -15,15 +15,20 @@ juce::StringArray ProfileManager::listProfiles()
     juce::StringArray names;
     auto dir = getProfilesDirectory();
     for (const auto& f : dir.findChildFiles(juce::File::findFiles, false, "*.json"))
-        names.add(f.getFileNameWithoutExtension());
+    {
+        const auto name = f.getFileNameWithoutExtension();
+        if (name != "default")
+            names.add(name);
+    }
     names.sort(true);
+    names.insert(0, "default");
     return names;
 }
 
-bool ProfileManager::saveProfile(const AudioEngine& engine, const juce::String& profileName)
+namespace
 {
-    if (profileName.isEmpty())
-        return false;
+bool saveToFile(const AudioEngine& engine, const juce::File& file)
+{
 
     auto* root = new juce::DynamicObject();
 
@@ -60,6 +65,17 @@ bool ProfileManager::saveProfile(const AudioEngine& engine, const juce::String& 
         obj->setProperty("reverbMix", dsp.reverbMix.load(std::memory_order_relaxed));
         obj->setProperty("gainDb", dsp.gainDb.load(std::memory_order_relaxed));
 
+        juce::Array<juce::var> vstArr;
+        for (int s = 0; s < AudioEngine::NumVstSlots; ++s)
+        {
+            auto* vstObj = new juce::DynamicObject();
+            vstObj->setProperty("file", engine.getInputVstFile(i, s));
+            vstObj->setProperty("bypassed", engine.isInputVstBypassed(i, s));
+            vstObj->setProperty("state", engine.getInputVstStateBase64(i, s));
+            vstArr.add(juce::var(vstObj));
+        }
+        obj->setProperty("vstSlots", vstArr);
+
         inputsArr.add(juce::var(obj));
     }
     root->setProperty("inputs", inputsArr);
@@ -75,13 +91,11 @@ bool ProfileManager::saveProfile(const AudioEngine& engine, const juce::String& 
     }
     root->setProperty("buses", busesArr);
 
-    const auto file = getProfilesDirectory().getChildFile(profileName + ".json");
     return file.replaceWithText(juce::JSON::toString(juce::var(root)));
 }
 
-bool ProfileManager::loadProfile(AudioEngine& engine, const juce::String& profileName)
+bool loadFromFile(AudioEngine& engine, const juce::File& file)
 {
-    const auto file = getProfilesDirectory().getChildFile(profileName + ".json");
     if (!file.existsAsFile())
         return false;
 
@@ -125,6 +139,28 @@ bool ProfileManager::loadProfile(AudioEngine& engine, const juce::String& profil
             dsp.reverbSize.store(static_cast<float>(v.getProperty("reverbSize", 0.55)), std::memory_order_relaxed);
             dsp.reverbMix.store(static_cast<float>(v.getProperty("reverbMix", 0.28)), std::memory_order_relaxed);
             dsp.gainDb.store(static_cast<float>(v.getProperty("gainDb", 0.0)), std::memory_order_relaxed);
+
+            if (const auto* vstArr = v.getProperty("vstSlots", {}).getArray())
+            {
+                for (int s = 0; s < juce::jmin(AudioEngine::NumVstSlots, vstArr->size()); ++s)
+                {
+                    const auto& vstVar = (*vstArr)[s];
+                    const juce::String vstFile = vstVar.getProperty("file", "").toString();
+                    if (vstFile.isNotEmpty())
+                    {
+                        juce::String err;
+                        if (engine.loadInputVst(i, s, vstFile, err))
+                        {
+                            engine.setInputVstStateBase64(i, s, vstVar.getProperty("state", "").toString());
+                            engine.setInputVstBypassed(i, s, static_cast<bool>(vstVar.getProperty("bypassed", false)));
+                        }
+                    }
+                    else
+                    {
+                        engine.unloadInputVst(i, s);
+                    }
+                }
+            }
         }
     }
 
@@ -140,4 +176,98 @@ bool ProfileManager::loadProfile(AudioEngine& engine, const juce::String& profil
     }
 
     return true;
+}
+} // namespace
+
+void ProfileManager::resetToDefaults(AudioEngine& engine)
+{
+    const DSPParams defaults;
+    for (int i = 0; i < AudioEngine::NumInputs; ++i)
+    {
+        engine.setInputMuted(i, false);
+        engine.setInputSolo(i, false);
+
+        auto& dsp = engine.getInputDSPParams(i);
+        dsp.gateEnabled.store(defaults.gateEnabled.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.gateThresholdDb.store(defaults.gateThresholdDb.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.eqEnabled.store(defaults.eqEnabled.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.eqLowGainDb.store(defaults.eqLowGainDb.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.eqMidGainDb.store(defaults.eqMidGainDb.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.eqHighGainDb.store(defaults.eqHighGainDb.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.compEnabled.store(defaults.compEnabled.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.compThresholdDb.store(defaults.compThresholdDb.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.compRatio.store(defaults.compRatio.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.compMakeupDb.store(defaults.compMakeupDb.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.echoEnabled.store(defaults.echoEnabled.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.echoTimeMs.store(defaults.echoTimeMs.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.echoFeedback.store(defaults.echoFeedback.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.echoMix.store(defaults.echoMix.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.reverbEnabled.store(defaults.reverbEnabled.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.reverbSize.store(defaults.reverbSize.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.reverbMix.store(defaults.reverbMix.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        dsp.gainDb.store(defaults.gainDb.load(std::memory_order_relaxed), std::memory_order_relaxed);
+
+        for (int s = 0; s < AudioEngine::NumVstSlots; ++s)
+        {
+            engine.unloadInputVst(i, s);
+            engine.setInputVstBypassed(i, s, false);
+        }
+    }
+
+    for (int b = 0; b < AudioEngine::NumBuses; ++b)
+    {
+        engine.setBusMuted(b, false);
+        engine.setBusGainDb(b, 0.0f);
+    }
+}
+
+bool ProfileManager::saveProfile(const AudioEngine& engine, const juce::String& profileName)
+{
+    if (profileName.isEmpty() || profileName == "default")
+        return false;
+
+    return saveToFile(engine, getProfilesDirectory().getChildFile(profileName + ".json"));
+}
+
+bool ProfileManager::loadProfile(AudioEngine& engine, const juce::String& profileName)
+{
+    if (profileName == "default")
+    {
+        resetToDefaults(engine);
+        return true;
+    }
+
+    return loadFromFile(engine, getProfilesDirectory().getChildFile(profileName + ".json"));
+}
+
+bool ProfileManager::deleteProfile(const juce::String& profileName)
+{
+    if (profileName.isEmpty() || profileName == "default")
+        return false;
+
+    const auto file = getProfilesDirectory().getChildFile(profileName + ".json");
+    if (!file.existsAsFile())
+        return false;
+
+    return file.deleteFile();
+}
+
+bool ProfileManager::saveSession(const AudioEngine& engine)
+{
+    const auto sessionFile = getProfilesDirectory().getParentDirectory().getChildFile("last_session.json");
+    return saveToFile(engine, sessionFile);
+}
+
+bool ProfileManager::loadSession(AudioEngine& engine)
+{
+    const auto sessionFile = getProfilesDirectory().getParentDirectory().getChildFile("last_session.json");
+    if (sessionFile.existsAsFile())
+        return loadFromFile(engine, sessionFile);
+
+    // Fallback for upgrades from older versions that saved to default.json
+    const auto legacyDefault = getProfilesDirectory().getChildFile("default.json");
+    if (legacyDefault.existsAsFile())
+        return loadFromFile(engine, legacyDefault);
+
+    return false;
 }

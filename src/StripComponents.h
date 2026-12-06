@@ -38,6 +38,8 @@ public:
 private:
     void configureKnob(juce::Slider& slider, juce::Label& label, const juce::String& text,
                        double minVal, double maxVal, double defVal, const juce::String& suffix);
+    void showVstMenu(int slotIdx);
+    void updateVstSlotUi(int slotIdx);
 
     AudioEngine& audioEngine;
     int index;
@@ -69,6 +71,13 @@ private:
     juce::TextButton reverbBtn { "REVERB" };
     juce::Slider reverbSizeSlider, reverbMixSlider;
     juce::Label reverbSizeLabel, reverbMixLabel;
+
+    // VST3 FX Rack
+    juce::Label vstHeaderLabel;
+    std::array<juce::TextButton, AudioEngine::NumVstSlots> vstBypassBtns;
+    std::array<juce::TextButton, AudioEngine::NumVstSlots> vstSlotBtns;
+    std::array<juce::TextButton, AudioEngine::NumVstSlots> vstUnloadBtns;
+    std::unique_ptr<juce::FileChooser> vstFileChooser;
 
     // Routing Matrix
     std::array<juce::TextButton, AudioEngine::NumBuses> routeBtns;

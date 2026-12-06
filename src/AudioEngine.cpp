@@ -6,15 +6,29 @@ AudioEngine::InputStrip::InputStrip()
         r.store(false, std::memory_order_relaxed);
     routeToBus[0].store(true, std::memory_order_relaxed); // Default route to A1
     workBuffer.setSize(2, 4096);
+    vstBuffer.setSize(8, 4096);
 }
 
 void AudioEngine::InputStrip::audioDeviceAboutToStart(juce::AudioIODevice* dev)
 {
     const double sr = dev->getCurrentSampleRate();
     const int bs = dev->getCurrentBufferSizeSamples();
+    const int prepBs = juce::jmax(2048, bs);
     sampleRate.store(sr, std::memory_order_relaxed);
     workBuffer.setSize(2, juce::jmax(4096, bs), false, true, true);
+    vstBuffer.setSize(8, juce::jmax(4096, bs), false, true, true);
     dsp.prepare(sr, juce::jmax(512, bs), 2);
+
+    const juce::ScopedLock sl(vstLock);
+    for (auto& slot : vstSlots)
+    {
+        if (slot.plugin != nullptr)
+        {
+            slot.plugin->setRateAndBufferSizeDetails(sr, prepBs);
+            slot.plugin->prepareToPlay(sr, prepBs);
+            slot.plugin->suspendProcessing(false);
+        }
+    }
 }
 
 void AudioEngine::InputStrip::audioDeviceStopped()
@@ -53,6 +67,39 @@ void AudioEngine::InputStrip::audioDeviceIOCallbackWithContext(
     const bool effectiveMute = isMuted || (anySolo && !isSoloed);
 
     juce::AudioBuffer<float> slice(workBuffer.getArrayOfWritePointers(), 2, numSamples);
+
+    {
+        const juce::ScopedTryLock tryVst(vstLock);
+        if (tryVst.isLocked() && vstBuffer.getNumSamples() >= numSamples)
+        {
+            for (auto& slot : vstSlots)
+            {
+                if (slot.plugin != nullptr && !slot.bypassed.load(std::memory_order_relaxed))
+                {
+                    const int inCh = slot.plugin->getTotalNumInputChannels();
+                    const int outCh = slot.plugin->getTotalNumOutputChannels();
+                    const int needCh = juce::jlimit(1, vstBuffer.getNumChannels(), juce::jmax(inCh, outCh));
+
+                    vstBuffer.copyFrom(0, 0, workBuffer.getReadPointer(0), numSamples);
+                    if (needCh > 1)
+                        vstBuffer.copyFrom(1, 0, workBuffer.getReadPointer(1), numSamples);
+                    for (int c = 2; c < needCh; ++c)
+                        vstBuffer.clear(c, 0, numSamples);
+
+                    dummyMidi.clear();
+                    juce::AudioBuffer<float> vstSlice(vstBuffer.getArrayOfWritePointers(), needCh, numSamples);
+                    slot.plugin->processBlock(vstSlice, dummyMidi);
+
+                    workBuffer.copyFrom(0, 0, vstBuffer.getReadPointer(0), numSamples);
+                    if (outCh == 1 || needCh == 1)
+                        workBuffer.copyFrom(1, 0, vstBuffer.getReadPointer(0), numSamples);
+                    else
+                        workBuffer.copyFrom(1, 0, vstBuffer.getReadPointer(1), numSamples);
+                }
+            }
+        }
+    }
+
     dsp.process(slice, effectiveMute);
 
     const float* left = slice.getReadPointer(0);
@@ -174,6 +221,7 @@ AudioEngine::AudioEngine()
 
 AudioEngine::~AudioEngine()
 {
+    closeAllVstEditors();
     for (auto& inp : inputs)
     {
         if (inp.device != nullptr)
@@ -403,4 +451,150 @@ bool AudioEngine::isAnySoloActive() const noexcept
         if (inp.soloed.load(std::memory_order_relaxed))
             return true;
     return false;
+}
+
+bool AudioEngine::loadInputVst(int inputIdx, int slotIdx, const juce::String& fileOrIdentifier, juce::String& outError)
+{
+    if (inputIdx < 0 || inputIdx >= NumInputs || slotIdx < 0 || slotIdx >= NumVstSlots)
+        return false;
+
+    auto& strip = inputs[inputIdx];
+    const double sr = strip.sampleRate.load(std::memory_order_relaxed);
+    const int bs = strip.device != nullptr ? strip.device->getCurrentBufferSizeSamples() : 512;
+
+    auto instance = vstHost.loadPlugin(fileOrIdentifier, sr, bs, outError);
+    if (instance == nullptr)
+        return false;
+
+    const juce::String name = instance->getName();
+    std::unique_ptr<juce::AudioPluginInstance> oldPlugin;
+
+    {
+        auto& slot = strip.vstSlots[slotIdx];
+        slot.editorWindow.reset();
+
+        const juce::ScopedLock sl(strip.vstLock);
+        oldPlugin = std::move(slot.plugin);
+        slot.plugin = std::move(instance);
+        slot.fileOrIdentifier = fileOrIdentifier;
+        slot.pluginName = name;
+        slot.bypassed.store(false, std::memory_order_relaxed);
+    }
+
+    return true;
+}
+
+void AudioEngine::unloadInputVst(int inputIdx, int slotIdx)
+{
+    if (inputIdx < 0 || inputIdx >= NumInputs || slotIdx < 0 || slotIdx >= NumVstSlots)
+        return;
+
+    auto& strip = inputs[inputIdx];
+    auto& slot = strip.vstSlots[slotIdx];
+    slot.editorWindow.reset();
+
+    std::unique_ptr<juce::AudioPluginInstance> oldPlugin;
+    {
+        const juce::ScopedLock sl(strip.vstLock);
+        oldPlugin = std::move(slot.plugin);
+        slot.fileOrIdentifier.clear();
+        slot.pluginName.clear();
+        slot.bypassed.store(false, std::memory_order_relaxed);
+    }
+}
+
+void AudioEngine::setInputVstBypassed(int inputIdx, int slotIdx, bool bypass)
+{
+    if (inputIdx >= 0 && inputIdx < NumInputs && slotIdx >= 0 && slotIdx < NumVstSlots)
+        inputs[inputIdx].vstSlots[slotIdx].bypassed.store(bypass, std::memory_order_relaxed);
+}
+
+bool AudioEngine::isInputVstBypassed(int inputIdx, int slotIdx) const
+{
+    if (inputIdx >= 0 && inputIdx < NumInputs && slotIdx >= 0 && slotIdx < NumVstSlots)
+        return inputs[inputIdx].vstSlots[slotIdx].bypassed.load(std::memory_order_relaxed);
+    return false;
+}
+
+juce::String AudioEngine::getInputVstName(int inputIdx, int slotIdx) const
+{
+    if (inputIdx >= 0 && inputIdx < NumInputs && slotIdx >= 0 && slotIdx < NumVstSlots)
+        return inputs[inputIdx].vstSlots[slotIdx].pluginName;
+    return {};
+}
+
+juce::String AudioEngine::getInputVstFile(int inputIdx, int slotIdx) const
+{
+    if (inputIdx >= 0 && inputIdx < NumInputs && slotIdx >= 0 && slotIdx < NumVstSlots)
+        return inputs[inputIdx].vstSlots[slotIdx].fileOrIdentifier;
+    return {};
+}
+
+bool AudioEngine::hasInputVst(int inputIdx, int slotIdx) const
+{
+    if (inputIdx >= 0 && inputIdx < NumInputs && slotIdx >= 0 && slotIdx < NumVstSlots)
+        return inputs[inputIdx].vstSlots[slotIdx].plugin != nullptr;
+    return false;
+}
+
+void AudioEngine::openInputVstEditor(int inputIdx, int slotIdx)
+{
+    if (inputIdx < 0 || inputIdx >= NumInputs || slotIdx < 0 || slotIdx >= NumVstSlots)
+        return;
+
+    auto& slot = inputs[inputIdx].vstSlots[slotIdx];
+    if (slot.plugin == nullptr)
+        return;
+
+    if (slot.editorWindow != nullptr)
+    {
+        slot.editorWindow->toFront(true);
+        return;
+    }
+
+    if (auto* editor = slot.plugin->createEditorIfNeeded())
+    {
+        const juce::String title = "IN " + juce::String(inputIdx + 1) + " - " + slot.pluginName;
+        slot.editorWindow = std::make_unique<PluginEditorWindow>(
+            title, editor, [this, inputIdx, slotIdx]
+            {
+                if (inputIdx >= 0 && inputIdx < NumInputs && slotIdx >= 0 && slotIdx < NumVstSlots)
+                    inputs[inputIdx].vstSlots[slotIdx].editorWindow.reset();
+            });
+    }
+}
+
+void AudioEngine::closeAllVstEditors()
+{
+    for (auto& inp : inputs)
+        for (auto& slot : inp.vstSlots)
+            slot.editorWindow.reset();
+}
+
+juce::String AudioEngine::getInputVstStateBase64(int inputIdx, int slotIdx) const
+{
+    if (inputIdx < 0 || inputIdx >= NumInputs || slotIdx < 0 || slotIdx >= NumVstSlots)
+        return {};
+
+    const auto& slot = inputs[inputIdx].vstSlots[slotIdx];
+    if (slot.plugin == nullptr)
+        return {};
+
+    juce::MemoryBlock mem;
+    slot.plugin->getStateInformation(mem);
+    return mem.toBase64Encoding();
+}
+
+void AudioEngine::setInputVstStateBase64(int inputIdx, int slotIdx, const juce::String& base64)
+{
+    if (inputIdx < 0 || inputIdx >= NumInputs || slotIdx < 0 || slotIdx >= NumVstSlots || base64.isEmpty())
+        return;
+
+    auto& slot = inputs[inputIdx].vstSlots[slotIdx];
+    if (slot.plugin == nullptr)
+        return;
+
+    juce::MemoryBlock mem;
+    if (mem.fromBase64Encoding(base64))
+        slot.plugin->setStateInformation(mem.getData(), static_cast<int>(mem.getSize()));
 }

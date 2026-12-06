@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "AudioEngine.h"
 #include "MixerLookAndFeel.h"
+#include "NeonLogoComponent.h"
 #include "StripComponents.h"
 #include <array>
 #include <functional>
@@ -31,9 +32,10 @@ private:
     std::function<void()> minimizeCallback;
 
     // Top bar
-    juce::Label brandLabel;
+    NeonLogoComponent brandLogo;
     juce::TextButton refreshBtn { "Refresh Devices" };
     juce::ComboBox profileCombo;
+    juce::TextButton deleteProfileBtn { "X" };
     juce::TextButton saveProfileBtn { "Save" };
     juce::TextButton saveAsBtn { "Save As..." };
     juce::TextButton trayBtn { "Hide to Tray" };

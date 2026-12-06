@@ -3,6 +3,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "ChannelDSP.h"
+#include "VstHostManager.h"
 #include <array>
 #include <atomic>
 #include <memory>
@@ -92,6 +93,7 @@ class AudioEngine
 public:
     static constexpr int NumInputs = 4;
     static constexpr int NumBuses  = 4;
+    static constexpr int NumVstSlots = 2;
 
     AudioEngine();
     ~AudioEngine();
@@ -127,7 +129,28 @@ public:
     double getInputSampleRate(int inputIdx) const;
     double getBusSampleRate(int busIdx) const;
 
+    VstHostManager& getVstHost() noexcept { return vstHost; }
+    bool loadInputVst(int inputIdx, int slotIdx, const juce::String& fileOrIdentifier, juce::String& outError);
+    void unloadInputVst(int inputIdx, int slotIdx);
+    void setInputVstBypassed(int inputIdx, int slotIdx, bool bypass);
+    bool isInputVstBypassed(int inputIdx, int slotIdx) const;
+    juce::String getInputVstName(int inputIdx, int slotIdx) const;
+    juce::String getInputVstFile(int inputIdx, int slotIdx) const;
+    bool hasInputVst(int inputIdx, int slotIdx) const;
+    void openInputVstEditor(int inputIdx, int slotIdx);
+    void closeAllVstEditors();
+    juce::String getInputVstStateBase64(int inputIdx, int slotIdx) const;
+    void setInputVstStateBase64(int inputIdx, int slotIdx, const juce::String& base64);
+
 private:
+    struct VstSlot
+    {
+        std::unique_ptr<juce::AudioPluginInstance> plugin;
+        juce::String fileOrIdentifier;
+        juce::String pluginName;
+        std::atomic<bool> bypassed { false };
+        std::unique_ptr<PluginEditorWindow> editorWindow;
+    };
     struct InputStrip : public juce::AudioIODeviceCallback
     {
         AudioEngine* engine = nullptr;
@@ -140,6 +163,10 @@ private:
         std::array<std::atomic<bool>, NumBuses> routeToBus;
         ChannelDSP dsp;
         juce::AudioBuffer<float> workBuffer;
+        juce::AudioBuffer<float> vstBuffer;
+        std::array<VstSlot, NumVstSlots> vstSlots;
+        juce::CriticalSection vstLock;
+        juce::MidiBuffer dummyMidi;
 
         InputStrip();
         void audioDeviceIOCallbackWithContext(const float* const* inputChannelData,
@@ -185,4 +212,5 @@ private:
     std::array<InputStrip, NumInputs> inputs;
     std::array<OutputBus, NumBuses> buses;
     std::array<std::array<LockFreeStereoFifo, NumBuses>, NumInputs> matrixFifos;
+    VstHostManager vstHost;
 };

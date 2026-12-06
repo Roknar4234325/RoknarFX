@@ -6,10 +6,7 @@ MainComponent::MainComponent(std::function<void()> onMinimizeToTray)
 {
     setLookAndFeel(&lookAndFeel);
 
-    brandLabel.setText("ROKNARFX", juce::dontSendNotification);
-    brandLabel.setFont(juce::FontOptions(18.0f, juce::Font::bold));
-    brandLabel.setColour(juce::Label::textColourId, MixerLookAndFeel::textMain);
-    addAndMakeVisible(brandLabel);
+    addAndMakeVisible(brandLogo);
 
     refreshBtn.onClick = [this]
     {
@@ -23,16 +20,43 @@ MainComponent::MainComponent(std::function<void()> onMinimizeToTray)
     profileCombo.onChange = [this]
     {
         const juce::String name = profileCombo.getText();
+        deleteProfileBtn.setEnabled(name.isNotEmpty() && name != "default");
         if (name.isNotEmpty())
             loadProfileByName(name);
     };
     addAndMakeVisible(profileCombo);
 
+    deleteProfileBtn.setTooltip("Delete selected profile");
+    deleteProfileBtn.setColour(juce::TextButton::textColourOffId, MixerLookAndFeel::accentGlow);
+    deleteProfileBtn.onClick = [this]
+    {
+        const juce::String name = profileCombo.getText();
+        if (name.isEmpty() || name == "default")
+            return;
+
+        auto* aw = new juce::AlertWindow("Delete Profile",
+                                         "Delete profile '" + name + "'?",
+                                         juce::MessageBoxIconType::WarningIcon);
+        aw->addButton("Delete", 1, juce::KeyPress(juce::KeyPress::returnKey));
+        aw->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+
+        aw->enterModalState(true, juce::ModalCallbackFunction::create([this, aw, name](int result)
+        {
+            std::unique_ptr<juce::AlertWindow> cleanup(aw);
+            if (result == 1 && ProfileManager::deleteProfile(name))
+                loadProfileByName("default");
+        }));
+    };
+    addAndMakeVisible(deleteProfileBtn);
+
     saveProfileBtn.onClick = [this]
     {
-        juce::String name = profileCombo.getText();
-        if (name.isEmpty())
-            name = "default";
+        const juce::String name = profileCombo.getText();
+        if (name.isEmpty() || name == "default")
+        {
+            saveAsBtn.triggerClick();
+            return;
+        }
         ProfileManager::saveProfile(audioEngine, name);
         refreshProfilesCombo(name);
     };
@@ -51,7 +75,7 @@ MainComponent::MainComponent(std::function<void()> onMinimizeToTray)
             if (result == 1)
             {
                 const juce::String name = aw->getTextEditorContents("name").trim();
-                if (name.isNotEmpty())
+                if (name.isNotEmpty() && name != "default")
                 {
                     ProfileManager::saveProfile(audioEngine, name);
                     refreshProfilesCombo(name);
@@ -80,19 +104,24 @@ MainComponent::MainComponent(std::function<void()> onMinimizeToTray)
         addAndMakeVisible(*busStrips[b]);
     }
 
-    // Load default profile if present
-    if (ProfileManager::loadProfile(audioEngine, "default"))
+    // Restore last session if present; otherwise start in clean default state
+    if (ProfileManager::loadSession(audioEngine))
+    {
         syncAllStrips();
-
-    refreshProfilesCombo("default");
-    setSize(1140, 800);
+        refreshProfilesCombo();
+    }
+    else
+    {
+        refreshProfilesCombo("default");
+    }
+    setSize(1140, 860);
     startTimerHz(30);
 }
 
 MainComponent::~MainComponent()
 {
     stopTimer();
-    saveDefaultProfile();
+    ProfileManager::saveSession(audioEngine);
     setLookAndFeel(nullptr);
 }
 
@@ -125,6 +154,7 @@ void MainComponent::refreshProfilesCombo(const juce::String& selectName)
     }
     if (selId > 0)
         profileCombo.setSelectedId(selId, juce::dontSendNotification);
+    deleteProfileBtn.setEnabled(selId > 0 && selectName != "default");
 }
 
 void MainComponent::syncAllStrips()
@@ -153,10 +183,6 @@ void MainComponent::paint(juce::Graphics& g)
     g.setColour(MixerLookAndFeel::accentRed.withAlpha(0.7f));
     g.fillRect(0, 47, getWidth(), 2);
 
-    // Brand crimson indicator bar
-    g.setColour(MixerLookAndFeel::accentRed);
-    g.fillRoundedRectangle(10.0f, 13.0f, 4.0f, 22.0f, 2.0f);
-
     // Section headers
     auto area = getLocalBounds();
     area.removeFromTop(49);
@@ -178,10 +204,10 @@ void MainComponent::resized()
     auto area = getLocalBounds();
 
     // Top bar
-    auto topBar = area.removeFromTop(48).reduced(10, 9);
-    topBar.removeFromLeft(8); // space for crimson indicator bar
-    brandLabel.setBounds(topBar.removeFromLeft(116));
-    topBar.removeFromLeft(12);
+    auto topBar = area.removeFromTop(48).reduced(8, 5);
+    brandLogo.setBounds(topBar.removeFromLeft(182));
+    topBar = topBar.reduced(0, 4);
+    topBar.removeFromLeft(10);
     refreshBtn.setBounds(topBar.removeFromLeft(120));
     topBar.removeFromLeft(12);
 
@@ -191,6 +217,8 @@ void MainComponent::resized()
     topBar.removeFromRight(6);
     saveProfileBtn.setBounds(topBar.removeFromRight(60));
     topBar.removeFromRight(6);
+    deleteProfileBtn.setBounds(topBar.removeFromRight(28));
+    topBar.removeFromRight(4);
     profileCombo.setBounds(topBar.removeFromRight(160));
 
     // Mixer strips (leave 18px for section headers)

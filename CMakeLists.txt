@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 cmake_policy(SET CMP0091 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(RoknarFX VERSION 0.1.0 LANGUAGES C CXX)
+project(RoknarFX VERSION 0.1.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -35,7 +35,7 @@ juce_add_binary_data(RoknarFXAssets
 juce_add_gui_app(RoknarFX
     PRODUCT_NAME "RoknarFX"
     COMPANY_NAME "RoknarFXAudio"
-    VERSION 0.1.0
+    VERSION 0.1.2
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/roknarfx_icon.png"
     ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/assets/roknarfx_icon.png"
 )
@@ -45,6 +45,7 @@ target_sources(RoknarFX
         src/Main.cpp
         src/MainComponent.h
         src/MainComponent.cpp
+        src/NeonLogoComponent.h
         src/AudioEngine.h
         src/AudioEngine.cpp
         src/ChannelDSP.h
@@ -54,6 +55,8 @@ target_sources(RoknarFX
         src/StripComponents.cpp
         src/ProfileManager.h
         src/ProfileManager.cpp
+        src/VstHostManager.h
+        src/VstHostManager.cpp
 )
 
 target_compile_definitions(RoknarFX
@@ -64,6 +67,7 @@ target_compile_definitions(RoknarFX
         JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:RoknarFX,JUCE_VERSION>"
         JUCE_WASAPI=1
         JUCE_DIRECTSOUND=1
+        JUCE_PLUGINHOST_VST3=1
         JUCE_DISPLAY_SPLASH_SCREEN=0
 )
 
@@ -74,6 +78,7 @@ target_link_libraries(RoknarFX
         juce::juce_audio_basics
         juce::juce_audio_devices
         juce::juce_audio_formats
+        juce::juce_audio_processors
         juce::juce_audio_utils
         juce::juce_core
         juce::juce_data_structures

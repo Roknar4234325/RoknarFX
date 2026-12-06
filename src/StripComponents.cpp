@@ -289,6 +289,47 @@ InputStripComponent::InputStripComponent(AudioEngine& engine, int stripIndex)
     reverbSizeSlider.setEnabled(false);
     reverbMixSlider.setEnabled(false);
 
+    // VST3 FX Rack
+    vstHeaderLabel.setText("VST3 FX", juce::dontSendNotification);
+    vstHeaderLabel.setFont(juce::FontOptions(10.0f, juce::Font::bold));
+    vstHeaderLabel.setColour(juce::Label::textColourId, MixerLookAndFeel::textDim);
+    addAndMakeVisible(vstHeaderLabel);
+
+    for (int s = 0; s < AudioEngine::NumVstSlots; ++s)
+    {
+        vstBypassBtns[s].setButtonText(juce::String(s + 1));
+        vstBypassBtns[s].setClickingTogglesState(true);
+        vstBypassBtns[s].setColour(juce::TextButton::buttonOnColourId, MixerLookAndFeel::accentRed.withAlpha(0.85f));
+        vstBypassBtns[s].setTooltip("Enable / Bypass VST3 slot " + juce::String(s + 1));
+        vstBypassBtns[s].onClick = [this, s]
+        {
+            const bool active = vstBypassBtns[s].getToggleState();
+            audioEngine.setInputVstBypassed(index, s, !active);
+        };
+        addAndMakeVisible(vstBypassBtns[s]);
+
+        vstSlotBtns[s].onClick = [this, s]
+        {
+            if (audioEngine.hasInputVst(index, s))
+                audioEngine.openInputVstEditor(index, s);
+            else
+                showVstMenu(s);
+        };
+        addAndMakeVisible(vstSlotBtns[s]);
+
+        vstUnloadBtns[s].setButtonText("X");
+        vstUnloadBtns[s].setTooltip("Unload VST3 plugin");
+        vstUnloadBtns[s].setColour(juce::TextButton::textColourOffId, MixerLookAndFeel::accentGlow);
+        vstUnloadBtns[s].onClick = [this, s]
+        {
+            audioEngine.unloadInputVst(index, s);
+            updateVstSlotUi(s);
+        };
+        addAndMakeVisible(vstUnloadBtns[s]);
+
+        updateVstSlotUi(s);
+    }
+
     // Routing buttons A1, A2, B1, B2
     const char* busNames[] = { "A1", "A2", "B1", "B2" };
     for (int b = 0; b < AudioEngine::NumBuses; ++b)
@@ -437,7 +478,123 @@ void InputStripComponent::syncFromEngine()
     faderSlider.setValue(db, juce::dontSendNotification);
     dbLabel.setText(db <= -59.5f ? "-inf" : juce::String(db, 1) + " dB", juce::dontSendNotification);
 
+    for (int s = 0; s < AudioEngine::NumVstSlots; ++s)
+        updateVstSlotUi(s);
+
     refreshDeviceList();
+}
+
+void InputStripComponent::updateVstSlotUi(int slotIdx)
+{
+    const bool loaded = audioEngine.hasInputVst(index, slotIdx);
+    const bool active = loaded && !audioEngine.isInputVstBypassed(index, slotIdx);
+
+    vstBypassBtns[slotIdx].setEnabled(loaded);
+    vstBypassBtns[slotIdx].setToggleState(active, juce::dontSendNotification);
+    vstUnloadBtns[slotIdx].setEnabled(loaded);
+
+    if (loaded)
+    {
+        vstSlotBtns[slotIdx].setButtonText(audioEngine.getInputVstName(index, slotIdx));
+        vstSlotBtns[slotIdx].setTooltip("Open plugin GUI");
+    }
+    else
+    {
+        vstSlotBtns[slotIdx].setButtonText("+ VST3 #" + juce::String(slotIdx + 1));
+        vstSlotBtns[slotIdx].setTooltip("Load VST3 plugin");
+    }
+}
+
+void InputStripComponent::showVstMenu(int slotIdx)
+{
+    juce::PopupMenu menu;
+    const auto vstFiles = audioEngine.getVstHost().listInstalledVst3Files();
+
+    constexpr int browseId = 10000;
+    menu.addItem(browseId, "Browse .vst3 file...");
+
+    if (!vstFiles.isEmpty())
+    {
+        menu.addSeparator();
+        for (int i = 0; i < vstFiles.size(); ++i)
+            menu.addItem(i + 1, vstFiles[i].getFileNameWithoutExtension());
+    }
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(vstSlotBtns[slotIdx]),
+                       [this, slotIdx, vstFiles, browseId](int result)
+    {
+        if (result == 0)
+            return;
+
+        auto loadSelectedFile = [this, slotIdx](const juce::File& f)
+        {
+            if (!f.exists())
+                return;
+
+            const auto types = audioEngine.getVstHost().discoverTypesInFile(f);
+            if (types.isEmpty())
+            {
+                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                                       "VST3 Load Error",
+                                                       "No valid VST3 plugin found in: " + f.getFileName());
+                return;
+            }
+
+            if (types.size() == 1)
+            {
+                juce::String err;
+                if (!audioEngine.loadInputVst(index, slotIdx, types.getFirst().createIdentifierString(), err))
+                    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                                           "VST3 Load Error", err);
+                updateVstSlotUi(slotIdx);
+                return;
+            }
+
+            // Multi-plugin shell (e.g. WaveShell): show sub-plugins to pick from
+            juce::PopupMenu subMenu;
+            for (int i = 0; i < types.size(); ++i)
+            {
+                if (!types[i].isInstrument)
+                    subMenu.addItem(i + 1, types[i].name);
+            }
+            subMenu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(vstSlotBtns[slotIdx]),
+                                  [this, slotIdx, types](int subResult)
+            {
+                const int idx = subResult - 1;
+                if (idx >= 0 && idx < types.size())
+                {
+                    juce::String err;
+                    if (!audioEngine.loadInputVst(index, slotIdx, types[idx].createIdentifierString(), err))
+                        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                                               "VST3 Load Error", err);
+                    updateVstSlotUi(slotIdx);
+                }
+            });
+        };
+
+        if (result == browseId)
+        {
+            juce::File initialDir("C:\\Program Files\\Common Files\\VST3");
+            if (!initialDir.exists())
+                initialDir = juce::File::getSpecialLocation(juce::File::userDesktopDirectory);
+
+            vstFileChooser = std::make_unique<juce::FileChooser>(
+                "Select VST3 Plugin", initialDir, "*.vst3");
+
+            vstFileChooser->launchAsync(juce::FileBrowserComponent::openMode
+                                        | juce::FileBrowserComponent::canSelectFiles
+                                        | juce::FileBrowserComponent::canSelectDirectories,
+                                        [loadSelectedFile](const juce::FileChooser& fc)
+            {
+                loadSelectedFile(fc.getResult());
+            });
+            return;
+        }
+
+        const int idx = result - 1;
+        if (idx >= 0 && idx < vstFiles.size())
+            loadSelectedFile(vstFiles[idx]);
+    });
 }
 
 void InputStripComponent::updateMeter()
@@ -558,7 +715,24 @@ void InputStripComponent::resized()
         reverbMixLabel.setBounds(k2.removeFromBottom(12));
         reverbMixSlider.setBounds(k2);
     }
-    area.removeFromTop(8);
+    area.removeFromTop(6);
+
+    // VST3 FX Rack (2 slots)
+    {
+        vstHeaderLabel.setBounds(area.removeFromTop(14));
+        area.removeFromTop(2);
+        for (int s = 0; s < AudioEngine::NumVstSlots; ++s)
+        {
+            auto row = area.removeFromTop(22);
+            vstBypassBtns[s].setBounds(row.removeFromLeft(22).reduced(0, 1));
+            row.removeFromLeft(3);
+            vstUnloadBtns[s].setBounds(row.removeFromRight(20).reduced(0, 1));
+            row.removeFromRight(3);
+            vstSlotBtns[s].setBounds(row.reduced(0, 1));
+            area.removeFromTop(3);
+        }
+    }
+    area.removeFromTop(4);
 
     // Bottom Mute/Solo + dB
     auto muteRow = area.removeFromBottom(24);

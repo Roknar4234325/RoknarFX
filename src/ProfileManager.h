@@ -11,4 +11,9 @@ public:
 
     static bool saveProfile(const AudioEngine& engine, const juce::String& profileName);
     static bool loadProfile(AudioEngine& engine, const juce::String& profileName);
+    static bool deleteProfile(const juce::String& profileName);
+
+    static void resetToDefaults(AudioEngine& engine);
+    static bool saveSession(const AudioEngine& engine);
+    static bool loadSession(AudioEngine& engine);
 };
