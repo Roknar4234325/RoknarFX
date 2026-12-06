@@ -1,0 +1,16 @@
+# Build & distribution outputs
+build/
+dist/
+out/
+
+# Visual Studio / IDE
+.vs/
+*.user
+*.suo
+*.sln
+*.vcxproj*
+CMakeUserPresets.json
+
+# OS
+Thumbs.db
+.DS_Store

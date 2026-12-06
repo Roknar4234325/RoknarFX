@@ -1,0 +1,50 @@
+============================================================
+  ROKNARFX - KURULUM VE VB-CABLE BAGLANTI REHBERI (v0.1.0)
+============================================================
+
+RoknarFX'in isledigi sesi (RNNoise yapay zeka gurultu temizleme,
+Noise Gate, EQ, Compressor, Echo, Reverb) Discord, OBS, Zoom veya
+oyunlara gonderebilmek icin bilgisayarinizda ucretsiz VB-Audio
+Virtual Cable surucusunun kurulu olmasi gerekir.
+
+------------------------------------------------------------
+1. ADIM: VB-CABLE KURULUMU (HENUZ KURULU DEGILSE)
+------------------------------------------------------------
+1) Resmi sayfadan ucretsiz VB-CABLE indirin:
+   https://vb-audio.com/Cable/
+2) Indirdiginiz .zip dosyasini klasore cikarin.
+3) "VBCABLE_Setup_x64.exe" dosyasina sag tiklayip
+   "Yonetici olarak calistir" deyin ve "Install Driver" butonuna basin.
+4) Kurulum tamamlandiktan sonra bilgisayari yeniden baslatin.
+
+------------------------------------------------------------
+2. ADIM: ROKNARFX AYARLARI
+------------------------------------------------------------
+1) RoknarFX uygulamasini acin.
+2) Sol taraftaki "IN 1" kanalinin cihaz listesinden kendi
+   fiziksel mikrofonunuzu secin.
+3) Sag taraftaki "B1 (VIRT)" cikis sutununda cihaz listesinden
+   "CABLE Input (VB-Audio Virtual Cable)" secin.
+   (Dikkat: "CABLE In 16ch" degil, "CABLE Input" secilmelidir.)
+4) "IN 1" kanalinin altindaki yonlendirme butonlarindan "B1"
+   butonunu aktif (kirmizi) yapin.
+   - Kendi sesinizi kulakliktan duymak istemiyorsaniz "A1"i kapatin.
+   - Duymak isterseniz "A1 (OUT)" kismindan kulakliginizi secip
+     "A1" butonunu acik birakin.
+5) Istediginiz efektleri (GATE, EQ, COMP, ECHO, REVERB) acip
+   sag ustteki "Save" butonuna basin.
+
+------------------------------------------------------------
+3. ADIM: DISCORD / OBS / ZOOM AYARLARI
+------------------------------------------------------------
+1) Discord -> Kullanici Ayarlari -> Ses ve Goruntu bolumune girin.
+2) Giris Aygti (Input Device) olarak:
+   "CABLE Output (VB-Audio Virtual Cable)" secin.
+3) RoknarFX zaten RNNoise ile dip sesi temizledigi icin Discord'daki
+   "Gurultu Azaltma (Krisp)" ayarini kapatmaniz onerilir.
+
+------------------------------------------------------------
+NOT: Windows ilk acilista "Windows kisisel bilgisayarinizi
+korudu" uyarisi verirse: "Ek bilgi" -> "Yine de calistir"
+secenegini kullanabilirsiniz.
+============================================================
